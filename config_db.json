@@ -1,0 +1,335 @@
+{
+  "version": "1.0",
+  "sets": {
+    "none": {
+      "full": "없음",
+      "desc": "세트 효과 없음",
+      "els": [],
+      "p2": {}
+    },
+    "changgong": {
+      "full": "창공의 협주",
+      "desc": "초월+120 / 각인소모 초월피+8%×3",
+      "els": [
+        "wind",
+        "fire"
+      ],
+      "p2": {
+        "mastFlat": 120
+      }
+    },
+    "seongwol": {
+      "full": "별과 달의 소리",
+      "desc": "초치확+8% / 등장 초월+16%, 방관+8%",
+      "els": [
+        "wind",
+        "ice",
+        "thunder"
+      ],
+      "p2": {
+        "ocr": 0.08
+      }
+    },
+    "jangbong": {
+      "full": "숨겨진 칼날",
+      "desc": "치확+8% / 치명 시 치피+3.5%×10",
+      "els": [
+        "light",
+        "dark",
+        "fire"
+      ],
+      "p2": {
+        "cr": 0.08
+      }
+    },
+    "angyang": {
+      "full": "고양된 순례",
+      "desc": "공+10% / 등장 공+12%, 파괴 공+8%",
+      "els": [
+        "thunder",
+        "dark",
+        "earth"
+      ],
+      "p2": {
+        "atkPct": 0.1
+      }
+    },
+    "haengryeo": {
+      "full": "방랑의 칼날",
+      "desc": "공+10% / E 시 파티 모속피+25%",
+      "els": [
+        "water",
+        "earth"
+      ],
+      "p2": {
+        "atkPct": 0.1
+      }
+    },
+    "hamjin": {
+      "full": "돌격의 패기",
+      "desc": "초월+120 / R 시 파티 초월피+20%",
+      "els": [
+        "wind",
+        "light",
+        "fire",
+        "ice",
+        "thunder",
+        "none"
+      ],
+      "p2": {
+        "mastFlat": 120
+      }
+    },
+    "choebong": {
+      "full": "파쇄의 칼날",
+      "desc": "아머파괴+15% / 평·강공 파티피+2.5%×6",
+      "els": [
+        "wind",
+        "thunder",
+        "dark"
+      ],
+      "p2": {
+        "breakEff": 0.15
+      }
+    },
+    "geukgan": {
+      "full": "틈새의 그림자",
+      "desc": "아머파괴+15% / E·강공 적 파괴취약+35%",
+      "els": [
+        "earth",
+        "water",
+        "fire"
+      ],
+      "p2": {
+        "breakEff": 0.15
+      }
+    },
+    "yusang": {
+      "full": "자비로운 치유",
+      "desc": "치료+20% / 치유 시 파티 공+15%",
+      "els": [
+        "light",
+        "wood",
+        "water"
+      ],
+      "p2": {}
+    },
+    "bokju": {
+      "full": "재연주의 장",
+      "desc": "에회+10% / E 시 파티 에회+20%",
+      "els": [
+        "light",
+        "wood"
+      ],
+      "p2": {
+        "er": 0.1
+      }
+    }
+  },
+  "gear": {
+    "enhance": {
+      "min": 0,
+      "max": 15,
+      "baseRatio": 0.25,
+      "maxRatio": 1.0,
+      "accElemDmgMax": 18,
+      "topHp": [
+        390,
+        1575
+      ],
+      "botDef": [
+        18,
+        74
+      ]
+    },
+    "grades": {
+      "legend": {
+        "name": "전설",
+        "pct": 200,
+        "mult": 1.0
+      },
+      "heroic": {
+        "name": "영웅",
+        "pct": 190,
+        "mult": 0.95
+      },
+      "elite": {
+        "name": "정예",
+        "pct": 180,
+        "mult": 0.9
+      },
+      "skilled": {
+        "name": "숙련",
+        "pct": 170,
+        "mult": 0.85
+      },
+      "novice": {
+        "name": "초보",
+        "pct": 160,
+        "mult": 0.8
+      }
+    }
+  },
+  "scaling": {
+    "levelCurve": {
+      "minLv": 1,
+      "maxLv": 100,
+      "minRatio": 0.15,
+      "maxRatio": 1.0
+    },
+    "kiboPotential": {
+      "SSS": {
+        "label": "올 SSS",
+        "mult": 1.0
+      },
+      "SS": {
+        "label": "올 SS",
+        "mult": 0.95
+      },
+      "S": {
+        "label": "올 S",
+        "mult": 0.9
+      },
+      "A": {
+        "label": "올 A",
+        "mult": 0.85
+      },
+      "B": {
+        "label": "올 B",
+        "mult": 0.8
+      }
+    },
+    "kiboFullBonus": {
+      "atk": 450,
+      "def": 338,
+      "hp": 13500,
+      "mast": 336,
+      "cr": 33.75,
+      "scaleExtra": {
+        "mast": 600,
+        "atk": 800,
+        "def": 200,
+        "hp": 6000,
+        "cr": 15,
+        "defaultAtk": 400
+      }
+    }
+  },
+  "presets": {
+    "lv100": {
+      "btnLabel": "프리셋1 (100Lv)",
+      "label": "프리셋1 (100Lv · 전설 +15강)",
+      "heroLv": 100,
+      "sigilLvNum": 100,
+      "kiboLv": 100,
+      "gearEnh": 15,
+      "gearGrade": "legend",
+      "heroSkillLv": "lv11",
+      "kiboSkillLv": "lv5",
+      "kiboPot": "SSS",
+      "kiboBuildMode": "full",
+      "enemyLv": 100
+    },
+    "lv70": {
+      "btnLabel": "프리셋2 (70Lv)",
+      "label": "프리셋2 (70Lv · 정예 +0강)",
+      "heroLv": 70,
+      "sigilLvNum": 70,
+      "kiboLv": 70,
+      "gearEnh": 0,
+      "gearGrade": "elite",
+      "heroSkillLv": "lv5",
+      "kiboSkillLv": "lv1",
+      "kiboPot": "S",
+      "kiboBuildMode": "sss",
+      "enemyLv": 70
+    }
+  },
+  "marks": {
+    "maxStacks": 5,
+    "auraPerStack": {
+      "fire": {
+        "atkPct": 0.5
+      },
+      "water": {
+        "genDmg": 0.4
+      },
+      "ice": {
+        "pctPen": 0.3
+      },
+      "wind": {
+        "er": 0.4
+      },
+      "wood": {
+        "ocr": 0.2
+      },
+      "earth": {
+        "breakEff": 0.6
+      },
+      "thunder": {
+        "cr": 0.2,
+        "cd": 0.4
+      },
+      "dark": {
+        "elemDmg": 0.4
+      }
+    },
+    "lightPeriodic": {
+      "interval": 5.0,
+      "atkMultPerStack": 0.01
+    }
+  },
+  "overlimit": {
+    "mainBurstMultPerStack": 0.4,
+    "reactions": {
+      "fire": {
+        "name": "불 초월·열염",
+        "dotMultPerStack": 0.1,
+        "ticks": 6,
+        "dur": 6.1
+      },
+      "water": {
+        "name": "물 초월·침수",
+        "stat": "defShred",
+        "valPerStack": 0.5,
+        "dur": 15
+      },
+      "ice": {
+        "name": "얼음 초월·이쇄",
+        "freezeDurPerStack": 0.5
+      },
+      "wind": {
+        "name": "바람 초월·풍와",
+        "energyPerStack": 0.3
+      },
+      "wood": {
+        "name": "나무 초월·성방",
+        "stat": "mastPct",
+        "valPerStack": 0.6,
+        "dur": 15
+      },
+      "earth": {
+        "name": "땅 초월·초중",
+        "stat": "enemyPoiseTaken",
+        "valPerStack": 0.2,
+        "dur": 15
+      },
+      "thunder": {
+        "name": "번개 초월·뇌폭",
+        "stat": "pctPen",
+        "valPerStack": 0.3,
+        "dur": 15
+      },
+      "light": {
+        "name": "빛 초월·폭로",
+        "trueDmgMultPerStack": 0.3
+      },
+      "dark": {
+        "name": "어둠 초월·붕괴",
+        "stat": "vuln",
+        "valPerStack": 0.4,
+        "dur": 15
+      }
+    }
+  }
+}
