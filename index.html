@@ -1953,9 +1953,15 @@ border-radius: 7px; padding: 5px 8px; line-height: 1.5; word-break: keep-all;
 <div class="rank-card" id="effSecKibo">
 <div class="rank-hd">
 <div><span class="rank-title" id="kiboEffTitle">동일 사이클 키보(Q) 비교</span><span class="rank-sub" id="kiboEffSub"></span></div>
+<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+<div class="seg" id="kiboGeneCmpSeg">
+<button class="active" data-g="full" onclick="setKiboGeneCmpMode('full')" title="현재 키보를 포함한 모든 키보에 각자 추천 ★5 풀인자를 적용해 공정 비교">★5 풀인자 기준</button>
+<button data-g="same" onclick="setKiboGeneCmpMode('same')" title="현재 슬롯의 인자 세팅을 그대로 유지해 키보 본체(Q·패시브·스탯)만 비교">현재 인자 유지</button>
+</div>
 <div class="seg" id="kiboTopSeg">
 <button class="active" data-m="top15" onclick="setKiboShowMode('top15')">상위 20개</button>
 <button data-m="all" id="kiboAllBtn" onclick="setKiboShowMode('all')">전체</button>
+</div>
 </div>
 </div>
 <div class="filter-bar">
@@ -2947,7 +2953,7 @@ let heroModalSlot = 0, heroModalElem = 'all';
 let sigilModalSlot = 0, sigilModalStar = 'all';
 let kiboModalSlot = 0, kiboModalElem = 'all';
 let sigilRankFilter = 'std', sigilShowMode = 'all', sigilEffStar = 'all';
-let kiboShowMode = 'top15', kiboEffElem = 'all';
+let kiboShowMode = 'top15', kiboEffElem = 'all', kiboGeneCmpMode = 'full';
 let selectedLogIdx = -1, editingStepIdx = -1, dragFromIdx = -1;
 let tlFilter = 'all', tlShowAlways = false, lastSim = null;
 let cachedSigilRows = [], cachedKiboRows = [], cachedGeneRows = [];
@@ -4204,7 +4210,59 @@ fiercePursuitStacks = Math.min(6, fiercePursuitStacks + cnt);
 if (fiercePursuitStacks > maxFiercePursuit) maxFiercePursuit = fiercePursuitStacks;
 fiercePursuitStartT = t;
 }
+const fixedBreaks = Array.isArray(env.fixedBreaks)
+? env.fixedBreaks.map(b => [Number(b[0]) || 0, Number(b[1]) || 0]).filter(b => b[1] > b[0] + 1e-4).sort((a, b) => a[0] - b[0])
+: null;
+const fixedBreakFired = fixedBreaks ? fixedBreaks.map(() => false) : null;
+const fixedBreakEnded = fixedBreaks ? fixedBreaks.map(() => false) : null;
 function checkBreakExpire(t) {
+if (fixedBreaks) {
+let activeEnd = -1;
+for (let bi = 0; bi < fixedBreaks.length; bi++) {
+const [bs, be] = fixedBreaks[bi];
+if (!fixedBreakFired[bi] && t >= bs - 1e-4) {
+fixedBreakFired[bi] = true;
+breakCount++;
+curPoise = 0;
+poiseBreaks.push({ start: bs, end: be, actorSi: 0, fpAtStart: fiercePursuitStacks });
+pushPoisePoint(bs, 0, true, fiercePursuitStacks);
+recordGantt('enemy_break', { cat:'debuff', label:'적 아머 파괴 (실측 1.50×)', color:'#d97706', scope:'enemy' }, { start: bs, end: be, val: 50, stacks: 1 });
+if (bs <= casUltBreakEnd + 1e-6) {
+const cAtk = [15, 21, 31.5][casUltLvIdx] ?? 31.5;
+addBuff({ key:'cas_r_brk_atk', cat:'party', label:`캐시벨R 파괴공+${cAtk}%`, scope:'party', stat:'atkPct', val:cAtk, start:bs, end:bs+15, color:'#7c3aed' });
+casUltBreakEnd = -1;
+}
+if (parEBreakMarked) {
+addBuff({ key:'par_e_brk', cat:'debuff', label:'파란타E 파괴받피+15%', scope:'enemy', stat:'vuln', val:15, start:bs, end:bs+15, color:'#dc2626' });
+parEBreakMarked = false;
+}
+partyIn.forEach((ap, asi) => {
+if (!ap || !HERO_DB[ap.id]) return;
+const aSig = resolveSigil(ap.sigil);
+if (isSigilActive(aSig, HERO_DB[ap.id].role) && aSig.eff?.onBreak) {
+const ob = aSig.eff.onBreak, aMul = sigilScale(ap.sigilLv || 1);
+addBuff({ key:`sig_brk_${aSig.id}`, cat:'gear', label:aSig.short, scope:'party', stat:ob.stat, val:ob.v*aMul, start:bs, end:bs+ob.dur, color:'#d97706' });
+sigTrig[asi].hits++;
+}
+});
+}
+if (fixedBreakFired[bi] && !fixedBreakEnded[bi] && t >= be - 1e-4) {
+fixedBreakEnded[bi] = true;
+const oldFp = fiercePursuitStacks;
+if (fiercePursuitStacks > 0) {
+flushFiercePursuitGantt(be);
+fiercePursuitStacks = 0;
+fiercePursuitStartT = -1;
+}
+pushPoisePoint(be, 0, true, oldFp);
+curPoise = env.enemyPoise;
+pushPoisePoint(be + 0.001, curPoise, false, 0);
+}
+if (t >= bs - 1e-4 && t < be - 1e-4) activeEnd = be;
+}
+breakEnd = activeEnd;
+return;
+}
 if (breakEnd > 0 && t >= breakEnd) {
 const expT = breakEnd;
 const oldFp = fiercePursuitStacks;
@@ -4224,6 +4282,7 @@ function directBreakMult(isBrk) {
 return isBrk ? (1.5 * (1 + 0.1 * fiercePursuitStacks)) : 1.0;
 }
 function triggerArmorBreak(actorSi, t) {
+if (fixedBreaks) return;
 breakCount++;
 breakEnd = t + 12;
 curPoise = 0;
@@ -5814,7 +5873,7 @@ if (p.id === '모르윈' && sk.tag === 'r') {
 const m6b = buffs.find(b => b.key === `mor_c6_m_${si}`);
 if (m6b && m6b.end > endT) { m6b.end = endT; m6b.stacks = 0; }
 }
-if (sk.tag === 'joint' && env.jointBreakOnly) {
+if (!fixedBreaks && sk.tag === 'joint' && env.jointBreakOnly) {
 checkBreakExpire(hitT);
 if (!(hitT < breakEnd)) {
 const remP = curPoise;
@@ -7059,14 +7118,25 @@ rows.push({ sig:s, lv, dps:sim.dps, baseDps:curBaseDps, sigStatus:sim.sigStatus[
 rows.sort((a,b) => b.dps - a.dps); cachedSigilRows = rows; renderSigilEffRows();
 
 const curKb = KIBOS[curP.kibo || 'none'] || KIBOS.none;
+const useFullGenes = kiboGeneCmpMode !== 'same';
+const curKbFullSim = useFullGenes ? simulate(clonePartyPatch(effSlot, { kibo: curKb.id, kiboGenes: null }), env) : null;
+const kbCmpBaseDps = useFullGenes ? Math.max(1, curKbFullSim.dps) : curBaseDps;
+const kbFullGapPct = useFullGenes ? ((kbCmpBaseDps / Math.max(1, curBaseDps)) - 1) * 100 : 0;
 document.getElementById('kiboEffTitle').textContent = `동일 사이클 키보(Q) 비교 (전 ${KIBO_LIST.length}종)`;
 document.getElementById('kiboAllBtn').textContent = `전체 ${KIBO_LIST.length}종`;
-document.getElementById('kiboEffSub').textContent = `${effSlot+1}P ${curP.id} · 현재 ${curKb.name}`;
+document.getElementById('kiboEffSub').textContent = `${effSlot+1}P ${curP.id} · 현재 ${curKb.name} (${useFullGenes ? `★5 풀인자 통일${Math.abs(kbFullGapPct)>=0.05?` · 현재→풀인자 ${kbFullGapPct>0?'+':''}${kbFullGapPct.toFixed(2)}%`:''}` : '현재 인자 유지'})`;
 document.getElementById('kiboElemFilters').innerHTML = [['all','전체',null], ...ALL_ELEMS.map(e=>[e,ELEM_META[e].n,ELEM_META[e].c])].map(([k,l,c]) => `<button class="f-pill ${kiboEffElem===k?'active':''}" onclick="kiboEffElem='${k}';renderKiboEffRows()">${c?`<span class="el-dot" style="background:${c}"></span>`:''}${l}</button>`).join('');
 const kRows = [KIBOS.none, ...KIBO_LIST].map(kb => {
-const patch = kb.id === curKb.id ? { kibo:kb.id } : { kibo:kb.id, kiboGenes:null };
-const sim = simulate(clonePartyPatch(effSlot, patch), env);
-return { kb, dps:sim.dps, baseDps:curBaseDps, kbStatus:sim.kbStatus[effSlot], isCur:curKb.id===kb.id };
+const isCur = curKb.id === kb.id;
+let sim;
+if (useFullGenes) {
+sim = isCur ? curKbFullSim : simulate(clonePartyPatch(effSlot, { kibo: kb.id, kiboGenes: null }), env);
+} else {
+const keepGenes = Array.isArray(curP.kiboGenes) ? curP.kiboGenes : getDefaultKiboGenes(curKb);
+sim = simulate(clonePartyPatch(effSlot, { kibo: kb.id, kiboGenes: keepGenes }), env);
+}
+const defT0 = useFullGenes ? resolveGeneTier(getDefaultKiboGenes(kb)[0]) : resolveGeneTier(getEffectiveKiboGenes(curP, kb)[0]);
+return { kb, dps:sim.dps, baseDps:kbCmpBaseDps, kbStatus:sim.kbStatus[effSlot], isCur, talentName: defT0?.gene?.name || '' };
 });
 kRows.sort((a,b) => b.dps - a.dps); cachedKiboRows = kRows; renderKiboEffRows();
 
@@ -7662,6 +7732,11 @@ function switchTab(id) { document.querySelectorAll('.tab-panel').forEach(p=>p.cl
 function setEffSlot(i) { selectActiveSlot(i); }
 function setSigilRankFilter(r) { sigilRankFilter = r; document.querySelectorAll('#sigilRankSeg button').forEach(b=>b.classList.toggle('active',b.dataset.r===r)); renderEfficiencyTab(); }
 function setSigilShowMode(m) { sigilShowMode = m; document.querySelectorAll('#sigilTopSeg button').forEach(b=>b.classList.toggle('active',b.dataset.m===m)); renderSigilEffRows(); }
+function setKiboGeneCmpMode(g) {
+kiboGeneCmpMode = g;
+document.querySelectorAll('#kiboGeneCmpSeg button').forEach(b => b.classList.toggle('active', b.dataset.g === g));
+renderEfficiencyTab();
+}
 function setKiboShowMode(m) { kiboShowMode = m; document.querySelectorAll('#kiboTopSeg button').forEach(b=>b.classList.toggle('active',b.dataset.m===m)); renderKiboEffRows(); }
 
 let heroModalTarget = 'sim';
@@ -8095,10 +8170,25 @@ rkCritMode = m;
 document.querySelectorAll('#rkCritSeg button').forEach(b => b.classList.toggle('active', b.dataset.c === m));
 renderRankingView();
 }
-function toggleRkEff(id) {
-if (rkEffOpenIds.has(id)) rkEffOpenIds.delete(id);
-else rkEffOpenIds.add(id);
+function openRkEff(id, slot = null, tab = null) {
+rkEffOpenIds.add(id);
+if (!rkEffState[id]) rkEffState[id] = { slot: 0, tab: 'sigil', setFilter: 'all', partKey: 'helm', partMode: 'real', sigilMode: 'std' };
+if (slot != null) rkEffState[id].slot = slot;
+if (tab != null) rkEffState[id].tab = tab;
+const entry = getMergedRankingEntries().find(e => e.id === id);
+if (entry && !entry.logTimeline && entry.detailFile && !rkDetailCache[id]) {
+loadRankingDetail(entry);
+} else {
 renderRankingView();
+}
+}
+function toggleRkEff(id) {
+if (rkEffOpenIds.has(id)) {
+rkEffOpenIds.delete(id);
+renderRankingView();
+return;
+}
+openRkEff(id);
 }
 function setRkEffSlot(id, si) {
 if (!rkEffState[id]) rkEffState[id] = { slot: 0, tab: 'sigil' };
@@ -8126,20 +8216,210 @@ rkEffState[id].partMode = m;
 renderRankingView();
 }
 function setRkEffSigilMode(id, m) {
-if (!rkEffState[id]) rkEffState[id] = { slot: 0, tab: 'sigil', setFilter: 'all', partKey: 'helm', partMode: 'real', sigilMode: 'std' };
+if (!rkEffState[id]) rkEffState[id] = { slot: 0, tab: 'sigil', setFilter: 'all', partKey: 'helm', partMode: 'real', sigilMode: 'std', kiboGeneMode: 'full' };
 rkEffState[id].sigilMode = m;
 renderRankingView();
 }
+function setRkEffKiboGeneMode(id, m) {
+if (!rkEffState[id]) rkEffState[id] = { slot: 0, tab: 'kibo', setFilter: 'all', partKey: 'helm', partMode: 'real', sigilMode: 'std', kiboGeneMode: 'full' };
+rkEffState[id].kiboGeneMode = m;
+renderRankingView();
+}
+function mapCombatLogCastToStep(hid, tag, shortLbl, durS, hits, prevHeroKey) {
+const h = HERO_DB[hid];
+if (!h) return null;
+const has = (k) => (h.skills || []).some(x => x.id === k);
+const getSk = (k) => (h.skills || []).find(x => x.id === k) || null;
+const lbl = String(shortLbl || '');
+if (tag === 'kibo_q') return { k: 'kibo_q', isInstant: true };
+if (tag === 'r') return has('r') ? { k: 'r', isInstant: false } : null;
+if (tag === 'p' || tag === 'p_exit') {
+if (!has('passive')) return null;
+return { k: 'passive', isInstant: tag === 'p_exit' || h.passiveType === 'exit' };
+}
+if (tag === 'joint') return has('joint') ? { k: 'joint', isInstant: false } : null;
+if (tag === 'guard') return has('guard') ? { k: 'guard', isInstant: false } : null;
+if (tag === 'counter') return has('counter') ? { k: 'counter', isInstant: false } : null;
+if (tag === 'e') {
+if (hid === '모르윈' && (lbl === '추가' || lbl.includes('추')) && has('e_add')) return { k: 'e_add', isInstant: false };
+if (hid === '메이플') {
+if ((lbl === 'E2' || prevHeroKey === 'e1') && has('e2')) return { k: 'e2', isInstant: false };
+return has('e1') ? { k: 'e1', isInstant: false } : null;
+}
+if (hid === '펭펭' && has('e_enh')) return { k: 'e_enh', isInstant: false };
+return has('e') ? { k: 'e', isInstant: false } : null;
+}
+if (tag === 'ca') {
+if (hid === '도산소옥' && lbl === '특강' && has('ca_awaken_sp')) return { k: 'ca_awaken_sp', isInstant: false };
+if (hid === '미티' && lbl === '강3전' && has('ca3_elec')) return { k: 'ca3_elec', isInstant: false };
+if (hid === '샬레') {
+if (lbl === '강2특' && has('ca2_enh')) return { k: 'ca2_enh', isInstant: false };
+return has('ca1') ? { k: 'ca1', isInstant: false } : (has('ca') ? { k: 'ca', isInstant: false } : null);
+}
+if (hid === '캐시벨') return (durS >= 1.35 && has('ca')) ? { k: 'ca', isInstant: false } : (has('ca2') ? { k: 'ca2', isInstant: false } : { k: 'ca', isInstant: false });
+if (hid === '아비') {
+if (durS < 1.0 && has('ca1')) return { k: 'ca1', isInstant: false };
+if (durS < 1.55 && has('ca2')) return { k: 'ca2', isInstant: false };
+return has('ca') ? { k: 'ca', isInstant: false } : null;
+}
+if (hid === '테라라') return (durS < 1.55 && has('ca1')) ? { k: 'ca1', isInstant: false } : (has('ca') ? { k: 'ca', isInstant: false } : null);
+if (hid === '심포리아') return (lbl === '강폭' && has('ca')) ? { k: 'ca', isInstant: false } : (has('ca1') ? { k: 'ca1', isInstant: false } : { k: 'ca', isInstant: false });
+if (hid === '페페') return (lbl === '각강' && has('ca')) ? { k: 'ca', isInstant: false } : (has('ca1') ? { k: 'ca1', isInstant: false } : { k: 'ca', isInstant: false });
+return has('ca') ? { k: 'ca', isInstant: false } : (has('ca1') ? { k: 'ca1', isInstant: false } : null);
+}
+if (tag === 'normal') {
+if (hid === '루비') {
+if (lbl === '강평' || hits >= 4 || durS >= 1.4) {
+const skEnh = getSk('normal_enh');
+if (skEnh) {
+const nSt = skEnh.comboStages?.length || 12;
+const estTo = hits >= 1 ? clamp(hits, 1, nSt) : clamp(Math.round(durS / 0.45), 1, nSt);
+return estTo < nSt ? { k: 'normal_enh', stFrom: 1, stTo: estTo, isInstant: false } : { k: 'normal_enh', isInstant: false };
+}
+}
+}
+if (hid === '미나모토 치요' && lbl === '평3귀' && has('normal_kisu')) return { k: 'normal_kisu', isInstant: false };
+if (hid === '심포리아' && lbl === '이공' && has('normal_move')) return { k: 'normal_move', isInstant: false };
+if (hid === '파란타' && (hits >= 4 || durS >= 1.8) && has('add_full')) return { k: 'add_full', isInstant: false };
+if (hid === '모르윈' && (lbl === '평4' || lbl === '평5') && has('normal45')) return { k: 'normal45', isInstant: false };
+if (hid === '샬레' && (lbl === '평5' || lbl === '평6') && has('normal56')) return { k: 'normal56', isInstant: false };
+const skN = getSk('normal');
+if (!skN) return null;
+const mSingle = lbl.match(/^평(\d+)$/);
+if (mSingle && Array.isArray(skN.comboStages) && skN.comboStages.length) {
+const stNum = clamp(parseInt(mSingle[1], 10), 1, skN.comboStages.length);
+return { k: 'normal', stFrom: stNum, stTo: stNum, isInstant: false };
+}
+if (lbl === '평타' && Array.isArray(skN.comboStages) && skN.comboStages.length && durS > 0.1) {
+let acc = 0, bestTo = 1;
+for (let idx = 0; idx < skN.comboStages.length; idx++) {
+acc += (skN.comboStages[idx].time || 0.45);
+bestTo = idx + 1;
+if (acc >= durS - 0.15) break;
+}
+return bestTo < skN.comboStages.length ? { k: 'normal', stFrom: 1, stTo: bestTo, isInstant: false } : { k: 'normal', isInstant: false };
+}
+return { k: 'normal', isInstant: false };
+}
+return null;
+}
+
+function buildCycleFromCombatLog(lt, pArr) {
+if (!lt || !Array.isArray(lt.casts) || !lt.casts.length || !Array.isArray(pArr) || pArr.length !== 3) return null;
+const ltDur = Math.max(10, Number(lt.dur || 120));
+const sorted = lt.casts.slice().sort((a, b) => (Number(a[0]) || 0) - (Number(b[0]) || 0));
+const lastCastT = {};
+const prevHeroKey = [null, null, null];
+const filtered = [];
+sorted.forEach(c => {
+const t0 = Math.max(0, Number(c[0]) || 0);
+const t1 = Math.min(ltDur, Math.max(t0 + 0.05, Number(c[1]) || t0 + 0.4));
+const si = Number(c[2]), isKibo = !!c[3], shortLbl = c[4], tag = c[5], hits = Number(c[6] || 0);
+if (si < 0 || si > 2) return;
+if (tag === 'kibo_combo' || (isKibo && tag !== 'kibo_q')) return;
+const hid = pArr[si]?.id;
+if (!hid) return;
+// Deduplicate summon echoes / double-logged casts within tight CD window
+const dk = `${si}:${tag}`;
+if (['e','r','p','p_exit','kibo_q','joint'].includes(tag)) {
+const minGap = (tag === 'e' && ['심포리아','모르윈','메이플'].includes(hid)) ? 0.9 : (['r','p','p_exit','joint'].includes(tag) ? 3.5 : 2.5);
+if (t0 - (lastCastT[dk] ?? -99) < minGap) return;
+lastCastT[dk] = t0;
+}
+const mapped = mapCombatLogCastToStep(hid, tag, shortLbl, t1 - t0, hits, prevHeroKey[si]);
+if (!mapped) return;
+if (!isKibo) prevHeroKey[si] = mapped.k;
+filtered.push({ t0, t1, si, tag, mapped });
+});
+if (filtered.length < 4) return null;
+
+// Place p_exit right before adjacent entry p when triggered on same swap (<=0.2s)
+for (let i = 0; i < filtered.length - 1; i++) {
+if (filtered[i].tag === 'p' && filtered[i + 1].tag === 'p_exit' && Math.abs(filtered[i + 1].t0 - filtered[i].t0) <= 0.22) {
+const tmp = filtered[i]; filtered[i] = filtered[i + 1]; filtered[i + 1] = tmp;
+}
+}
+
+const r2 = (v) => Math.round(v * 100) / 100;
+const seq = [];
+let curT = 0;
+let curSlot = (Array.isArray(lt.field) && lt.field.length) ? Number(lt.field[0][2] || 0) : filtered[0].si;
+for (let i = 0; i < filtered.length; i++) {
+const { t0, t1, si, mapped } = filtered[i];
+if (t0 > curT + 0.08) {
+const wDur = r2(t0 - curT);
+if (wDur > 0.01) { seq.push({ s: curSlot, k: 'wait', tOv: wDur }); curT = r2(curT + wDur); }
+}
+if (mapped.isInstant) {
+seq.push({ s: si, k: mapped.k, tOv: 0 });
+} else {
+const nextT0 = i + 1 < filtered.length ? filtered[i + 1].t0 : ltDur;
+const rawDur = Math.max(0.15, t1 - t0);
+const stepDur = r2(Math.max(0.05, Math.min(rawDur, Math.max(0.05, nextT0 - curT))));
+const stObj = { s: si, k: mapped.k, tOv: stepDur };
+if (mapped.stFrom != null) { stObj.stFrom = mapped.stFrom; stObj.stTo = mapped.stTo; }
+seq.push(stObj);
+curT = r2(curT + stepDur);
+curSlot = si;
+}
+}
+if (ltDur > curT + 0.1) {
+seq.push({ s: curSlot, k: 'wait', tOv: r2(ltDur - curT) });
+}
+return { seq, castCount: filtered.length, dur: ltDur };
+}
+
 function getRkSimContext(item) {
-const { entry, party: origParty } = item;
+const { entry, party: origParty, lt } = item;
+const hasRealCasts = !!(lt && Array.isArray(lt.casts) && lt.casts.length >= 4);
+const cacheKey = `${entry.id}|${hasRealCasts ? lt.casts.length : 0}|${lt?.breaks?.length || 0}`;
+if (rkSimCtxCache[entry.id]?.cacheKey === cacheKey) return rkSimCtxCache[entry.id];
+
+const b = entry.data?.build || {};
+const heroLv = b.heroLv || 100, sigilLvNum = b.sigilLvNum || 100, kiboLv = b.kiboLv || 100;
+const gearEnh = b.gearEnh ?? 15, gearGrade = b.gearGrade || 'legend';
+const gearGradeMeta = GEAR_GRADE_META[gearGrade] || { name: '전설', mult: 1.0 };
+const kiboPot = b.kiboPot || 'SSS';
+const kiboPotMult = KIBO_POT_CFG[kiboPot]?.mult ?? 1.0;
+const hSk = b.heroSkillLv || 'lv11', kSk = b.kiboSkillLv || 'lv5';
+const enemyLv = item.ls.enemyLv || b.enemyLv || 110;
 const simEnv = {
 ...readEnv(),
-heroLv: 100, sigilLvNum: 100, kiboLv: 100, gearEnh: 15, gearGrade: 'legend', gearGradeName: '전설', gearGradeMult: 1.0,
-kiboPot: 'SSS', kiboPotMult: 1.0, kiboBuildMode: 'genes', critMode: 'expected',
-enemyLv: item.ls.enemyLv || 110, enemyDef: (item.ls.enemyLv || 110) >= 110 ? 1207.5 : 1150,
-setElemBonusOn: true, ...(entry.data?.build || {})
+...b,
+heroLv, sigilLvNum, kiboLv, gearEnh, gearGrade,
+gearGradeName: gearGradeMeta.name, gearGradeMult: gearGradeMeta.mult,
+kiboPot, kiboPotMult, kiboBuildMode: b.kiboBuildMode || 'genes', critMode: 'expected',
+heroScale: lvStatScale(heroLv),
+sigilScaleNum: lvStatScale(sigilLvNum),
+kiboScale: lvStatScale(kiboLv),
+gearScale: gearEnhScale(gearEnh) * gearGradeMeta.mult,
+gearHp: gearTopHp(gearEnh, gearGradeMeta.mult),
+gearDef: gearBotDef(gearEnh, gearGradeMeta.mult),
+heroLvIdx: hSk === 'lv1' ? 0 : (hSk === 'lv5' ? 1 : 2),
+kiboLvIdx: kSk === 'lv1' ? 0 : 1,
+enemyLv, enemyDef: b.enemyDef || (enemyLv >= 110 ? 1207.5 : 1150),
+setElemBonusOn: true
 };
-const evalCycle = (entry.data?.cycle && entry.data.cycle.length) ? entry.data.cycle : generateRecCycle(origParty.map(x => x.id), 60, true, simEnv, origParty).seq;
+
+let evalCycle = null, isRealLog = false, castCount = 0, breakCount = 0, dur = item.activeSec || 120;
+if (hasRealCasts) {
+const built = buildCycleFromCombatLog(lt, origParty);
+if (built && built.seq.length) {
+evalCycle = built.seq;
+isRealLog = true;
+castCount = built.castCount;
+dur = built.dur;
+const fBreaks = Array.isArray(lt.breaks) ? lt.breaks.map(x => [Number(x[0]) || 0, Number(x[1]) || 0]).filter(x => x[1] > x[0]) : [];
+breakCount = fBreaks.length;
+simEnv.fixedBreaks = fBreaks;
+simEnv.ultTimeStop = false;
+simEnv.slowMoOn = false;
+}
+}
+if (!evalCycle) {
+evalCycle = (entry.data?.cycle && entry.data.cycle.length) ? entry.data.cycle : generateRecCycle(origParty.map(x => x.id), 60, false, simEnv, origParty).seq;
+castCount = evalCycle.length;
+}
 const runSim = (nextParty) => {
 const prevCyc = cycle, prevTOv = skillTimingOverrides, prevCOv = skillComboOverrides;
 try {
@@ -8153,7 +8433,10 @@ skillTimingOverrides = prevTOv;
 skillComboOverrides = prevCOv;
 }
 };
-return { simEnv, evalCycle, runSim };
+const origSim = runSim(origParty);
+const ctx = { cacheKey, simEnv, evalCycle, runSim, origSim, isRealLog, castCount, breakCount, dur };
+rkSimCtxCache[entry.id] = ctx;
+return ctx;
 }
 function getRkEffectiveParty(item) {
 const ov = rkCustomOverrides[item.entry.id];
@@ -8173,7 +8456,7 @@ deltaPct: 0, ratio: 1, projRank: null, modSim: null, origSim: null
 };
 }
 const ctx = getRkSimContext(item);
-const origSim = ctx.runSim(item.party);
+const origSim = ctx.origSim || ctx.runSim(item.party);
 const modSim = ctx.runSim(ov.party);
 const ratio = modSim.dps / Math.max(1, origSim.dps);
 const effDps = Math.round(baseDps * ratio);
@@ -8512,7 +8795,7 @@ return Array.from(map.values());
 function getRankingEntries() {
 return getMergedRankingEntries();
 }
-function invalidateRankingCache() { rkCache = null; }
+function invalidateRankingCache() { rkCache = null; Object.keys(rkSimCtxCache).forEach(k => delete rkSimCtxCache[k]); }
 
 function getRkTlState(id) {
 if (!rkTlState[id]) rkTlState[id] = { range: 'all', showEnergy: false, selCastIdx: -1 };
@@ -8632,6 +8915,11 @@ if (!entry || !entry.data) return;
 activeSavedPresetId = null;
 const snap = JSON.parse(JSON.stringify(entry.data));
 if (rkCustomOverrides[id]?.party) snap.party = JSON.parse(JSON.stringify(rkCustomOverrides[id].party));
+const lt = entry.logTimeline || rkDetailCache[id] || null;
+if ((!snap.cycle || !snap.cycle.length) && lt && Array.isArray(lt.casts) && lt.casts.length >= 4) {
+const built = buildCycleFromCombatLog(lt, snap.party);
+if (built?.seq?.length) snap.cycle = built.seq;
+}
 applySnapshot(snap);
 switchPage('view-sim');
 toast(`랭킹 "${entry.name}"${rkCustomOverrides[id]?' (변경 빌드)':''}를 시뮬레이터로 불러왔습니다.`);
@@ -9033,7 +9321,7 @@ const CL_EN_TO_KO = {
 'Nono':'노노','Terara':'테라라','Starborn':'성림자 (여)','Katalua':'카타루','Han Youyou':'한요요',
 'Minamoto Chiyo':'미나모토 치요','Morwyn':'모르윈','Symphoria':'심포리아','Tushan Xiaoyu':'도산소옥',
 'Peipei':'페페','Metsa':'멧사','Mitty':'미티','Maple':'메이플','Pengpeng':'펭펭','Lili':'릴리',
-'Paranta':'파란타','Anise':'애니스'
+'Paranta':'파란타','Anise':'애니스','Anais':'애니스'
 };
 const CL_EL_MAP = { 150:'fire',250:'thunder',350:'ice',450:'dark',550:'wood',650:'earth',750:'wind',850:'water',950:'light' };
 function clRows(d, tname) {
@@ -9062,7 +9350,7 @@ if (suf === 25) return ['반격', `${sname} · 극한반격`, 'counter'];
 if (suf === 26) return ['협동', `${sname} · 스타링크 협동`, 'joint'];
 if (suf === 27 || suf === 49) return ['가드', `${sname} · 완벽 가드`, 'guard'];
 if (suf === 41) return heroKo === '샬레' ? ['강2특', `${sname} · 강화강공`, 'ca'] : (heroKo === '심포리아' ? ['강폭', `${sname} · 강공(폭발)`, 'ca'] : (heroKo === '루비' ? ['강평', `${sname} · 강화평타`, 'normal'] : ['강공', `${sname} · 강공`, 'ca']));
-if (suf === 42) return heroKo === '도산소옥' ? ['특강', `${sname} · 특수강공`, 'ca'] : (heroKo === '미티' ? ['강3전', `${sname} · 전기강공`, 'ca'] : (heroKo === '심포리아' ? ['E', `${sname} · E(관통)`, 'e'] : null));
+if (suf === 42) return heroKo === '도산소옥' ? ['특강', `${sname} · 특수강공`, 'ca'] : (heroKo === '미티' ? ['강3전', `${sname} · 전기강공`, 'ca'] : (heroKo === '심포리아' ? ['E', `${sname} · E(관통)`, 'e'] : (heroKo === '메이플' ? ['E2', `${sname} · E2`, 'e'] : null)));
 if (suf === 43) return heroKo === '페페' ? ['각강', `${sname} · 각성강공`, 'ca'] : (heroKo === '모르윈' ? ['추가', `${sname} · E/P추가타`, 'e'] : ['강공', `${sname} · 강공`, 'ca']);
 if (suf === 44) return ['강평', `${sname} · 강화평타`, 'normal'];
 return null;
@@ -9406,7 +9694,14 @@ const origP = origParty[si];
 const h = HERO_DB[curP.id];
 const slotCols = ['var(--wind)', 'var(--water)', 'var(--maple)'];
 
-const { simEnv, runSim } = getRkSimContext(item);
+if (!item.lt && entry.detailFile) {
+if (rkDetailLoading.has(entry.id)) {
+return `<div class="rk-eff-drawer" style="align-items:center;justify-content:center;padding:26px;color:var(--muted);gap:8px;"><div class="spinner"></div><div style="font-weight:800;font-size:12.5px;">실전 전투 로그 타임라인을 불러와 실제 시전 · 아머 파괴 기록 기반으로 효율을 계산하는 중...</div></div>`;
+}
+return `<div class="rk-eff-drawer" style="align-items:center;justify-content:center;padding:22px;gap:8px;"><div style="font-size:12px;color:var(--muted);">실전 전투 로그 타임라인을 불러오면 실제 시전 기록 기반으로 효율을 계산합니다.</div><button class="btn primary sm" onclick="loadRankingDetailById('${idEsc}')">실전 로그 불러오기</button></div>`;
+}
+const ctx = getRkSimContext(item);
+const { simEnv, runSim } = ctx;
 const runWithParty = (nextParty) => runSim(nextParty).dps;
 const patchSlot = (patch) => pArr.map((p, idx) => idx === si ? { ...p, ...patch } : { ...p });
 const baseSimDps = Math.max(1, runWithParty(pArr));
@@ -9591,26 +9886,71 @@ return `<div class="rk-eff-row clickable ${r.isCur?'is-cur':''} ${idx===0?'is-to
 }).join('') + `</div>`;
 } else if (tab === 'kibo') {
 const curKb = KIBOS[curP.kibo || 'none'] || KIBOS.none;
-subNote = `${si+1}P ${curP.id} · 현재 ${curKb.name} (클릭 시 즉시 교체)`;
+const kbMode = st.kiboGeneMode || 'full';
+const useFull = kbMode !== 'same';
+const keepGenes = Array.isArray(curP.kiboGenes) && curP.kiboGenes.length === 8 ? curP.kiboGenes : getDefaultKiboGenes(curKb);
+const curKbEvalSim = useFull ? runSim(patchSlot({ kibo: curKb.id, kiboGenes: null })) : runSim(pArr);
+const cmpBaseSimDps = Math.max(1, curKbEvalSim.dps);
+const fullGeneGapPct = useFull ? ((cmpBaseSimDps / baseSimDps) - 1) * 100 : 0;
+const curBaseDispDps = Math.round(curDispDps * (cmpBaseSimDps / baseSimDps));
+const otherKibos = {};
+pArr.forEach((op, oi) => { if (oi !== si && op.kibo && op.kibo !== 'none') otherKibos[op.kibo] = oi + 1; });
+
+subNote = `${si+1}P ${curP.id} · 현재 ${curKb.name} (${useFull ? '★5 풀인자 통일 비교' : '현재 로그 인자 유지'})`;
+const modeBar = `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+<div class="seg">
+<button class="${useFull?'active':''}" onclick="setRkEffKiboGeneMode('${idEsc}','full')" title="현재 키보를 포함한 모든 키보에 각자 ★5 추천 풀인자를 동일 적용해 비교합니다">★5 풀인자 기준</button>
+<button class="${!useFull?'active':''}" onclick="setRkEffKiboGeneMode('${idEsc}','same')" title="현재 로그의 인자 세팅을 그대로 고정해 키보 본체(Q·패시브·스탯) 차이만 비교합니다">현재 인자 유지 (순수 본체)</button>
+</div>
+${useFull && Math.abs(fullGeneGapPct) >= 0.05 ? `<span class="cbadge part num" title="현재 장착된 ${escHtml(curKb.name)}의 로그 인자를 ★5 추천 풀인자로 올렸을 때의 자체 상승폭입니다. 아래 ±%는 이 풀인자 기준(${fmt(curBaseDispDps)} DPS) 대비 순수 키보 격차입니다.">현재 인자 → ★5 풀인자 ${fullGeneGapPct>0?'+':''}${fullGeneGapPct.toFixed(2)}% (기준 ${fmt(curBaseDispDps)})</span>` : ''}
+</div>
+<span style="font-size:10.5px;color:var(--muted);">★5 재능 인자(파티 버프 포함)와 Q 버프가 함께 표시됩니다 · 클릭 시 교체</span>
+</div>`;
+
 const cands = KIBO_LIST.map(kb => {
 const isCur = kb.id === curKb.id;
-const dps = isCur ? baseSimDps : runWithParty(patchSlot({ kibo: kb.id, kiboGenes: null }));
-return { kb, dps, isCur };
+let simObj;
+if (isCur) simObj = curKbEvalSim;
+else if (useFull) simObj = runSim(patchSlot({ kibo: kb.id, kiboGenes: null }));
+else simObj = runSim(patchSlot({ kibo: kb.id, kiboGenes: keepGenes }));
+const usedGenes = useFull ? getDefaultKiboGenes(kb) : keepGenes;
+const t0 = resolveGeneTier(usedGenes[0]);
+const hasPartyTalent = !!((t0?.tier?.eff?.party?.length) || (t0?.tier?.eff?.onQ || []).some(e => e.target === 'party') || (t0?.tier?.eff?.enemyDebuff?.length));
+const qBuffs = simObj.kbStatus?.[si]?.qBuffs || [];
+return { kb, dps: simObj.dps, isCur, t0Name: t0?.gene?.name || '', hasPartyTalent, qBuffs };
 }).sort((a, b) => b.dps - a.dps);
-const topD = Math.max(1, cands[0]?.dps || baseSimDps);
-rowsHtml = `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(275px,1fr));gap:7px;">` + cands.slice(0, 24).map((c, idx) => {
+
+const topD = Math.max(1, cands[0]?.dps || cmpBaseSimDps);
+const shown = cands.slice(0, 24);
+if (curKb.id !== 'none' && !shown.some(x => x.isCur)) {
+const curItem = cands.find(x => x.isCur);
+if (curItem) shown.push(curItem);
+}
+rowsHtml = modeBar + `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(285px,1fr));gap:7px;">` + shown.map((c, idx) => {
 const em = ELEM_META[c.kb.el || 'none'] || ELEM_META.none;
-const del = ((c.dps / baseSimDps) - 1) * 100;
+const del = ((c.dps / cmpBaseSimDps) - 1) * 100;
 const pct = (c.dps / topD) * 100;
 const estDps = Math.round(curDispDps * (c.dps / baseSimDps));
-const delTxt = c.isCur ? '<span style="color:var(--accent);font-weight:800;">장착중</span>' : `<span style="color:${del>0.01?'var(--pos)':(del<-0.01?'var(--neg)':'var(--muted)')};font-weight:800;">${del>0?'+':''}${del.toFixed(2)}%</span>`;
-const clickAttr = regPick(`kb_${idx}`, { kibo: c.kb.id, kiboGenes: null }, `키보 ${c.kb.name}`);
-return `<div class="rk-eff-row clickable ${c.isCur?'is-cur':''} ${idx===0?'is-top':''}" ${clickAttr} title="클릭하여 키보 ${escHtml(c.kb.name)} 장착 (예상 ${fmt(estDps)} DPS)">
+const dupSlot = otherKibos[c.kb.id] || 0;
+const delTxt = c.isCur
+? `<span style="color:var(--accent);font-weight:800;">장착중${useFull&&Math.abs(fullGeneGapPct)>=0.05?' (풀인자)':''}</span>`
+: `<span style="color:${del>0.01?'var(--pos)':(del<-0.01?'var(--neg)':'var(--muted)')};font-weight:800;">${del>0?'+':''}${del.toFixed(2)}%</span>`;
+const pickPatch = useFull ? { kibo: c.kb.id, kiboGenes: null } : { kibo: c.kb.id, kiboGenes: keepGenes };
+const clickAttr = regPick(`kb_${idx}`, pickPatch, `키보 ${c.kb.name}${useFull?' (★5 풀인자)':''}`);
+const subParts = [`Q · ${c.kb.q?.name || '-'}`];
+if (c.qBuffs.length) subParts.push(c.qBuffs.slice(0, 2).join(', '));
+return `<div class="rk-eff-row clickable ${c.isCur?'is-cur':''} ${idx===0?'is-top':''}" ${clickAttr} title="클릭하여 키보 ${escHtml(c.kb.name)} 장착 (예상 ${fmt(estDps)} DPS${c.t0Name?` · 재능: ${escHtml(c.t0Name)}`:''})">
 <div class="rk-eff-row-left">
 <div class="rk-eff-row-ico">${kiboIconHtml(c.kb)}</div>
 <div style="min-width:0;flex:1;">
-<div class="rk-eff-row-name"><span class="el-dot" style="background:${em.c};margin-right:4px;"></span>${escHtml(c.kb.name)}</div>
-<div class="rk-eff-row-sub">Q · ${escHtml(c.kb.q?.name || '-')}</div>
+<div class="rk-eff-row-name" style="display:flex;align-items:center;gap:4px;flex-wrap:wrap;">
+<span class="el-dot" style="background:${em.c};"></span>
+<span>${escHtml(c.kb.name)}</span>
+${c.t0Name ? `<span class="cbadge ${c.hasPartyTalent?'ok':'dim'}" style="font-size:9px;padding:0 4px;">${escHtml(c.t0Name)}</span>` : ''}
+${dupSlot ? `<span class="cbadge part" style="font-size:9px;padding:0 4px;">${dupSlot}P 중복</span>` : ''}
+</div>
+<div class="rk-eff-row-sub" title="${escHtml(subParts.join(' · '))}">${escHtml(subParts.join(' · '))}</div>
 </div>
 </div>
 <div class="num" style="text-align:right;flex-shrink:0;">
@@ -9653,6 +9993,7 @@ return `<div class="rk-eff-drawer">
 <div class="rk-eff-hd">
 <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
 <span style="font-weight:800;font-size:13px;color:var(--accent);">빌드 영자 · 장비 · 돌파 효율</span>
+${ctx.isRealLog ? `<span class="cbadge ok num" title="실제 전투 로그의 시전 시퀀스(${ctx.castCount}회)와 실측 아머 파괴 구간(${ctx.breakCount}회)을 그대로 고정해 비교합니다">실전 로그 ${ctx.dur.toFixed(1)}s · 파괴 ${ctx.breakCount}회 고정</span>` : '<span class="cbadge part" title="실측 로그가 없어 추정 사이클로 비교합니다">추정 사이클 기반</span>'}
 <div class="seg">
 ${pArr.map((p, idx) => `<button class="${si===idx?'active':''}" style="color:${si===idx?slotCols[idx]:''};" onclick="setRkEffSlot('${idEsc}',${idx})">${idx+1}P ${escHtml(shortHeroTitle(p.id))}</button>`).join('')}
 </div>
@@ -9769,7 +10110,7 @@ const accStr = gear?.isMixed
 return `<div class="rk-slot">
 <div class="rk-slot-top" style="background:linear-gradient(115deg, ${elCol}28 0%, ${elCol}0c 55%, transparent 100%);">
 <div class="rk-slot-info">
-<div class="rk-slot-name"><span class="p-const-tag num" style="cursor:pointer;" onclick="if(!rkEffOpenIds.has('${idEsc}'))rkEffOpenIds.add('${idEsc}');rkEffState['${idEsc}']={...(rkEffState['${idEsc}']||{}),slot:${si},tab:'const'};renderRankingView();" title="클릭하여 돌파 효율 보기">C${p.constLv}</span><span>${escHtml(p.id)}</span></div>
+<div class="rk-slot-name"><span class="p-const-tag num" style="cursor:pointer;" onclick="openRkEff('${idEsc}',${si},'const')" title="클릭하여 돌파 효율 보기">C${p.constLv}</span><span>${escHtml(p.id)}</span></div>
 <div class="rk-slot-meta">
 ${(h?.els||[]).map(e => `<span class="el-dot" style="background:${ELEM_META[e]?.c||'#64748b'}"></span>${ELEM_META[e]?.n||'무'}`).join(' ')}
 <span>· ${escHtml(h?.role||'')}</span>${ftS != null ? `<span class="num">· 필드 ${ftS.toFixed(1)}s</span>` : ''}
@@ -9779,14 +10120,14 @@ ${(h?.els||[]).map(e => `<span class="el-dot" style="background:${ELEM_META[e]?.
 <div class="rk-av">${avatarHtml(p.id)}</div>
 </div>
 <div class="rk-slot-mid">
-<div class="rk-mini-item" style="cursor:pointer;" onclick="if(!rkEffOpenIds.has('${idEsc}'))rkEffOpenIds.add('${idEsc}');rkEffState['${idEsc}']={...(rkEffState['${idEsc}']||{}),slot:${si},tab:'sigil'};renderRankingView();" title="클릭하여 영자 교체 · 효율 비교">
+<div class="rk-mini-item" style="cursor:pointer;" onclick="openRkEff('${idEsc}',${si},'sigil')" title="클릭하여 영자 교체 · 효율 비교">
 <div class="rk-mini-ico">${sigilIconHtml(sig)}</div>
 <div class="rk-mini-txt">
 <div class="rk-mini-title">${escHtml(sig.name)} <span class="num" style="color:var(--accent);">R${p.sigilLv}</span></div>
 <div class="rk-mini-sub">${sig.id==='none'?'-':`${sig.star}★ ${sig.role}`}</div>
 </div>
 </div>
-<div class="rk-mini-item right" style="cursor:pointer;" onclick="if(!rkEffOpenIds.has('${idEsc}'))rkEffOpenIds.add('${idEsc}');rkEffState['${idEsc}']={...(rkEffState['${idEsc}']||{}),slot:${si},tab:'kibo'};renderRankingView();" title="클릭하여 키보 교체 · 효율 비교">
+<div class="rk-mini-item right" style="cursor:pointer;" onclick="openRkEff('${idEsc}',${si},'kibo')" title="클릭하여 키보 교체 · 효율 비교">
 <div class="rk-mini-ico">${kiboIconHtml(kb)}</div>
 <div class="rk-mini-txt">
 <div class="rk-mini-title">${kb.id==='none'?'미장착':escHtml(kb.name)}</div>
