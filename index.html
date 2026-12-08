@@ -1212,6 +1212,7 @@ transition:transform .2s;
 .vibe-card:hover .vibe-set-mosaic-cell { transform:scale(1.03); }
 .vibe-set-mosaic-cell img { width:100%; height:100%; object-fit:contain; display:block; }
 .vibe-side-art.kibo-fill img { width:100%; height:100%; object-fit:contain; transform:scale(1.08); display:block; }
+.kibo-art-img { object-fit:contain !important; padding:2px; }
 .gear-thumb-sm {
 width:42px; height:42px; border-radius:8px; overflow:hidden; flex-shrink:0;
 background:var(--surface-2); border:1px solid var(--border-strong);
@@ -2049,8 +2050,10 @@ border-radius: 7px; padding: 5px 8px; line-height: 1.5; word-break: keep-all;
 <div class="box">
 <div class="box-hd">
 <span>사이클 보드</span>
-<div style="display:flex;gap:6px;flex-wrap:wrap;">
-<button class="btn sm" onclick="resetDefaultCycle()">기본 사이클 생성</button>
+<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+<span id="rkSimCycleBtns" style="display:none;gap:5px;flex-wrap:wrap;align-items:center;"></span>
+<button class="btn sm" onclick="applyAutoCycleToSim(24)" title="현재 파티·장비 기준으로 24초 1사이클 최적 로테이션을 생성합니다">추천 1사이클 (24s)</button>
+<button class="btn sm" onclick="applyAutoCycleToSim(60)" title="현재 파티·장비 기준으로 60초 실전 로테이션을 생성합니다">추천 60s 사이클</button>
 <button class="btn sm" onclick="clearCycle()">비우기</button>
 </div>
 </div>
@@ -2602,19 +2605,35 @@ if (arr.length) return arr;
 }
 return (kb.el && kb.el !== 'none' && ELEM_META[kb.el]) ? [kb.el] : [];
 }
+function resolveKiboObj(kb) {
+if (!kb) return null;
+if (typeof kb === 'string') return KIBOS[kb] || null;
+if (kb.gameId) return kb;
+return KIBOS[kb.id || kb.name] || kb;
+}
+function kiboBaseGameId(kb) {
+const obj = resolveKiboObj(kb);
+if (!obj || obj.id === 'none') return '';
+const m = String(obj.icon || '').match(/tex_icon_pet_(\d+)/);
+if (m && String(obj.gameId || '') !== m[1]) return m[1];
+return '';
+}
 function kiboFallbackUrl(kb) {
-if (!kb || kb.id === 'none') return '';
-if (kb.icon) return kb.icon.startsWith('http') ? kb.icon : `https://azur.analytics.moe${kb.icon}`;
-return kb.gameId ? `${AZUR_ICON_BASE}/pet/tex_icon_pet_${kb.gameId}.png` : '';
+const obj = resolveKiboObj(kb);
+if (!obj || obj.id === 'none') return '';
+if (obj.icon) return obj.icon.startsWith('http') ? obj.icon : `https://azur.analytics.moe${obj.icon}`;
+return obj.gameId ? `${AZUR_ICON_BASE}/pet/tex_icon_pet_${obj.gameId}.png` : '';
 }
 function kiboLocalUrl(kb) {
-if (!kb || kb.id === 'none') return '';
-return kb.gameId ? `${AZUR_IMG_BASE}/kibos/${kb.gameId}.webp` : kiboFallbackUrl(kb);
+const obj = resolveKiboObj(kb);
+if (!obj || obj.id === 'none') return '';
+return obj.gameId ? `${AZUR_IMG_BASE}/kibos/${obj.gameId}.webp` : kiboFallbackUrl(obj);
 }
 function kiboIconUrl(kb) {
-if (!kb || kb.id === 'none') return '';
-if (kb.gameId) return `https://azur.vibeattic.com/kibo/art/${kb.gameId}.webp`;
-return kiboFallbackUrl(kb);
+const obj = resolveKiboObj(kb);
+if (!obj || obj.id === 'none') return '';
+if (obj.gameId) return `https://azur.vibeattic.com/kibo/art/${obj.gameId}.webp`;
+return kiboFallbackUrl(obj);
 }
 function sigilIconHtml(sig) {
 const url = sigilIconUrl(sig), fbUrl = sigilFallbackUrl(sig);
@@ -2626,13 +2645,38 @@ const onErr = (fbUrl && fbUrl !== url)
 : `this.style.display='none';this.nextElementSibling.style.display='flex';`;
 return `<img src="${url}" alt="${escHtml(sig.name)}" loading="lazy" onerror="${onErr}" />${fb}`;
 }
+function handleKiboImgErr(img) {
+const gid = img.dataset.gid || '';
+const baseGid = img.dataset.baseGid || '';
+const locUrl = img.dataset.loc || '';
+const fbUrl = img.dataset.fbUrl || '';
+const cands = [];
+if (gid) cands.push(`https://azur.vibeattic.com/kibo/art/${gid}.webp`);
+if (baseGid && baseGid !== gid) cands.push(`https://azur.vibeattic.com/kibo/art/${baseGid}.webp`);
+if (locUrl) cands.push(locUrl);
+if (fbUrl) cands.push(fbUrl);
+const unique = cands.filter((u, i, a) => u && a.indexOf(u) === i);
+let idx = Number(img.dataset.fb || 0);
+const cur = img.getAttribute('src') || '';
+while (idx < unique.length && unique[idx] === cur) idx++;
+if (idx < unique.length) {
+img.dataset.fb = String(idx + 1);
+img.src = unique[idx];
+} else {
+img.onerror = null;
+img.style.display = 'none';
+if (img.nextElementSibling) img.nextElementSibling.style.display = 'flex';
+}
+}
 function kiboIconHtml(kb) {
-const url = kiboIconUrl(kb), locUrl = kiboLocalUrl(kb), fbUrl = kiboFallbackUrl(kb);
-const em = ELEM_META[kb?.el || 'none'] || ELEM_META.none;
-const fb = `<div class="gear-ico-fb" style="${url?'display:none;':''}background:${em.c}20;color:${em.c};">${kb?.id==='none'?'-':em.s}</div>`;
+const obj = resolveKiboObj(kb);
+const url = kiboIconUrl(obj), locUrl = kiboLocalUrl(obj), fbUrl = kiboFallbackUrl(obj);
+const gid = obj?.gameId != null ? String(obj.gameId) : '';
+const baseGid = kiboBaseGameId(obj);
+const em = ELEM_META[obj?.el || 'none'] || ELEM_META.none;
+const fb = `<div class="gear-ico-fb" style="${url?'display:none;':''}background:${em.c}20;color:${em.c};">${!obj||obj.id==='none'?'-':em.s}</div>`;
 if (!url) return fb;
-const onErr = `const s=Number(this.dataset.fb||0);if(s===0&&'${locUrl}'&&'${locUrl}'!=='${url}'){this.dataset.fb='1';this.src='${locUrl}';}else if(s<=1&&'${fbUrl}'&&'${fbUrl}'!=='${locUrl}'&&'${fbUrl}'!=='${url}'){this.dataset.fb='2';this.src='${fbUrl}';}else{this.style.display='none';this.nextElementSibling.style.display='flex';}`;
-return `<img src="${url}" alt="${escHtml(kb.name)}" loading="lazy" referrerpolicy="no-referrer" onerror="${onErr}" />${fb}`;
+return `<img src="${escHtml(url)}" alt="${escHtml(obj.name || '')}" class="kibo-art-img" loading="lazy" data-gid="${escHtml(gid)}" data-base-gid="${escHtml(baseGid)}" data-loc="${escHtml(locUrl)}" data-fb-url="${escHtml(fbUrl)}" onerror="handleKiboImgErr(this)" />${fb}`;
 }
 const LS_THEME_KEY = 'azur_dps_theme_v1';
 let workbenchOpen = true, effSection = 'all', effViewMode = 'grid';
@@ -3150,6 +3194,15 @@ let cycle = [];
 
 function normHeroKey(id) { return String(id || '').startsWith('성림자') ? '성림자' : String(id || ''); }
 function buildDefaultCycle(pArr) {
+if (HERO_LIST.length && Array.isArray(pArr) && pArr.length === 3 && pArr.every(p => p && HERO_DB[p.id])) {
+try {
+const env = readEnv();
+const ids = pArr.map(p => p.id);
+const hasBrk = [1, 2].some(i => HERO_DB[ids[i]]?.role === '파괴');
+const best = selectBestRecCycle(ids, 24, hasBrk, env, pArr);
+if (best?.seq?.length) return JSON.parse(JSON.stringify(best.seq));
+} catch (e) { console.warn('[buildDefaultCycle fallback]', e); }
+}
 const seq = [];
 [1, 2].forEach(si => {
 const sks = HERO_DB[pArr[si]?.id]?.skills || [];
@@ -6773,7 +6826,56 @@ box.innerHTML = `<div style="font-weight:800;font-size:12px;margin-bottom:4px;co
 }
 function selectLog(i) { selectedLogIdx = i; if (lastSim) { renderTimeline(lastSim); renderLogs(lastSim); } }
 
+let simRankingSourceId = null;
+function applyAutoCycleToSim(targetSec = 24) {
+const env = readEnv();
+const ids = party.map(p => p.id);
+const hasBrk = [1, 2].some(i => HERO_DB[ids[i]]?.role === '파괴');
+const best = selectBestRecCycle(ids, targetSec, hasBrk, env, party);
+if (best?.seq?.length) {
+cycle = JSON.parse(JSON.stringify(best.seq));
+const uEl = document.getElementById('chkUltTimeStop'), sEl = document.getElementById('chkSlowMo');
+if (uEl) uEl.checked = true;
+if (sEl) sEl.checked = true;
+selectedBoardStep = -1;
+runAll();
+toast(`${best.chosenLabel} (${targetSec}s · ${cycle.length}스텝) 생성 완료!`);
+}
+}
+function applyRankingCycleMode(mode) {
+if (!simRankingSourceId) return;
+const entry = getRankingEntries().find(e => e.id === simRankingSourceId);
+const lt = entry?.logTimeline || rkDetailCache[simRankingSourceId] || null;
+if (!lt) { toast('실측 타임라인 데이터가 없습니다.'); return; }
+if (mode === 'core') {
+const core = extractCoreCycleFromCombatLog(lt, party);
+if (!core?.seq?.length) { toast('핵심 1사이클 추출 실패'); return; }
+cycle = core.seq;
+const uEl = document.getElementById('chkUltTimeStop'), sEl = document.getElementById('chkSlowMo');
+if (uEl) uEl.checked = true;
+if (sEl) sEl.checked = true;
+selectedBoardStep = -1;
+runAll();
+toast(`실측 핵심 1사이클 (${cycle.length}스텝 · 공백 제거) 적용됨`);
+} else {
+const built = buildCycleFromCombatLog(lt, party);
+if (!built?.seq?.length) { toast('실측 로그 사이클 변환 실패'); return; }
+cycle = built.seq;
+const uEl = document.getElementById('chkUltTimeStop'), sEl = document.getElementById('chkSlowMo');
+if (uEl) uEl.checked = false;
+if (sEl) sEl.checked = false;
+selectedBoardStep = -1;
+runAll();
+toast(`실측 전투로그 전체 (${built.dur.toFixed(0)}s · ${cycle.length}스텝) 적용됨`);
+}
+}
 function renderCycleBoard() {
+const rkBtnsEl = document.getElementById('rkSimCycleBtns');
+if (rkBtnsEl) {
+const hasRkSrc = !!(simRankingSourceId && (getRankingEntries().find(e => e.id === simRankingSourceId)?.logTimeline || rkDetailCache[simRankingSourceId]));
+rkBtnsEl.style.display = hasRkSrc ? 'inline-flex' : 'none';
+rkBtnsEl.innerHTML = hasRkSrc ? `<button class="btn primary sm" onclick="applyRankingCycleMode('core')" title="실측 전투 로그에서 첫 1사이클 핵심 스킬 순서만 깔끔하게 추출합니다">실측 핵심 1사이클</button><button class="btn sm" onclick="applyRankingCycleMode('full')" title="실측 전투 로그 120초 전체 시전 타임라인을 그대로 불러옵니다">실측 120s 전체</button>` : '';
+}
 const sCols = ['var(--wind)','var(--water)','var(--maple)'];
 document.getElementById('quickAddBar').innerHTML = party.map((p, si) => `<div style="display:inline-flex;align-items:center;gap:3px;padding:3px 6px;background:var(--bg);border:1px solid var(--border);border-radius:6px;flex-wrap:wrap;">
 <span style="font-weight:800;font-size:10.5px;color:${sCols[si]};margin-right:2px;">${si+1}P</span>
@@ -8423,8 +8525,17 @@ if (hid === '펭펭' && has('e_enh')) return { k: 'e_enh', isInstant: false };
 return has('e') ? { k: 'e', isInstant: false } : null;
 }
 if (tag === 'ca') {
-if (hid === '도산소옥' && lbl === '특강' && has('ca_awaken_sp')) return { k: 'ca_awaken_sp', isInstant: false };
-if (hid === '미티' && lbl === '강3전' && has('ca3_elec')) return { k: 'ca3_elec', isInstant: false };
+if (hid === '도산소옥') {
+if (lbl === '특강' && has('ca_awaken_sp')) return { k: 'ca_awaken_sp', isInstant: false };
+if (lbl === '각강' && has('ca_awaken')) return { k: 'ca_awaken', isInstant: false };
+return has('ca') ? { k: 'ca', isInstant: false } : null;
+}
+if (hid === '미티') {
+if ((lbl === '강3전' || durS >= 2.1) && has('ca3_elec')) return { k: 'ca3_elec', isInstant: false };
+if (durS < 0.8 && has('ca1')) return { k: 'ca1', isInstant: false };
+if (durS < 1.1 && has('ca2')) return { k: 'ca2', isInstant: false };
+return has('ca') ? { k: 'ca', isInstant: false } : null;
+}
 if (hid === '샬레') {
 if (lbl === '강2특' && has('ca2_enh')) return { k: 'ca2_enh', isInstant: false };
 return has('ca1') ? { k: 'ca1', isInstant: false } : (has('ca') ? { k: 'ca', isInstant: false } : null);
@@ -8435,6 +8546,23 @@ if (durS < 1.0 && has('ca1')) return { k: 'ca1', isInstant: false };
 if (durS < 1.55 && has('ca2')) return { k: 'ca2', isInstant: false };
 return has('ca') ? { k: 'ca', isInstant: false } : null;
 }
+if (hid === '한요요') {
+if (durS < 0.9 && has('ca1')) return { k: 'ca1', isInstant: false };
+if (durS < 1.2 && has('ca2')) return { k: 'ca2', isInstant: false };
+return has('ca') ? { k: 'ca', isInstant: false } : null;
+}
+if (hid === '루루카') {
+if (durS < 0.95 && has('ca1')) return { k: 'ca1', isInstant: false };
+if (durS < 1.75 && has('ca2')) return { k: 'ca2', isInstant: false };
+return has('ca') ? { k: 'ca', isInstant: false } : null;
+}
+if (hid === '노노') {
+if (durS < 0.85 && has('ca1')) return { k: 'ca1', isInstant: false };
+if (durS < 1.4 && has('ca2')) return { k: 'ca2', isInstant: false };
+return has('ca') ? { k: 'ca', isInstant: false } : null;
+}
+if (hid === '애니스') return (durS < 1.2 && has('ca1')) ? { k: 'ca1', isInstant: false } : (has('ca') ? { k: 'ca', isInstant: false } : null);
+if (hid.startsWith('성림자')) return (durS < 0.82 && has('ca1')) ? { k: 'ca1', isInstant: false } : (has('ca') ? { k: 'ca', isInstant: false } : null);
 if (hid === '테라라') return (durS < 1.55 && has('ca1')) ? { k: 'ca1', isInstant: false } : (has('ca') ? { k: 'ca', isInstant: false } : null);
 if (hid === '심포리아') return (lbl === '강폭' && has('ca')) ? { k: 'ca', isInstant: false } : (has('ca1') ? { k: 'ca1', isInstant: false } : { k: 'ca', isInstant: false });
 if (hid === '페페') return (lbl === '각강' && has('ca')) ? { k: 'ca', isInstant: false } : (has('ca1') ? { k: 'ca1', isInstant: false } : { k: 'ca', isInstant: false });
@@ -8451,6 +8579,7 @@ return estTo < nSt ? { k: 'normal_enh', stFrom: 1, stTo: estTo, isInstant: false
 }
 }
 }
+if (hid === '도산소옥' && (lbl === '평3' || durS <= 2.65) && has('normal_bond')) return { k: 'normal_bond', isInstant: false };
 if (hid === '미나모토 치요' && lbl === '평3귀' && has('normal_kisu')) return { k: 'normal_kisu', isInstant: false };
 if (hid === '심포리아' && lbl === '이공' && has('normal_move')) return { k: 'normal_move', isInstant: false };
 if (hid === '파란타' && (hits >= 4 || durS >= 1.8) && has('add_full')) return { k: 'add_full', isInstant: false };
@@ -8477,7 +8606,7 @@ return { k: 'normal', isInstant: false };
 return null;
 }
 
-function buildCycleFromCombatLog(lt, pArr) {
+function buildFilteredLogCasts(lt, pArr) {
 if (!lt || !Array.isArray(lt.casts) || !lt.casts.length || !Array.isArray(pArr) || pArr.length !== 3) return null;
 const ltDur = Math.max(10, Number(lt.dur || 120));
 const sorted = lt.casts.slice().sort((a, b) => (Number(a[0]) || 0) - (Number(b[0]) || 0));
@@ -8492,7 +8621,6 @@ if (si < 0 || si > 2) return;
 if (tag === 'kibo_combo' || (isKibo && tag !== 'kibo_q')) return;
 const hid = pArr[si]?.id;
 if (!hid) return;
-// Deduplicate summon echoes / double-logged casts within tight CD window
 const dk = `${si}:${tag}`;
 if (['e','r','p','p_exit','kibo_q','joint'].includes(tag)) {
 const minGap = (tag === 'e' && ['심포리아','모르윈','메이플'].includes(hid)) ? 0.9 : (['r','p','p_exit','joint'].includes(tag) ? 3.5 : 2.5);
@@ -8501,27 +8629,39 @@ lastCastT[dk] = t0;
 }
 const mapped = mapCombatLogCastToStep(hid, tag, shortLbl, t1 - t0, hits, prevHeroKey[si]);
 if (!mapped) return;
+if (hid === '메이플' && mapped.k === 'e2' && prevHeroKey[si] !== 'e1') {
+filtered.push({ t0: Math.max(0, t0 - 0.55), t1: t0, si, tag: 'e', mapped: { k: 'e1', isInstant: false } });
+}
 if (!isKibo) prevHeroKey[si] = mapped.k;
 filtered.push({ t0, t1, si, tag, mapped });
 });
 if (filtered.length < 4) return null;
-
-// Place p_exit right before adjacent entry p when triggered on same swap (<=0.2s)
 for (let i = 0; i < filtered.length - 1; i++) {
 if (filtered[i].tag === 'p' && filtered[i + 1].tag === 'p_exit' && Math.abs(filtered[i + 1].t0 - filtered[i].t0) <= 0.22) {
 const tmp = filtered[i]; filtered[i] = filtered[i + 1]; filtered[i + 1] = tmp;
 }
 }
+return { filtered, ltDur };
+}
 
+function buildCycleFromCombatLog(lt, pArr) {
+const parsed = buildFilteredLogCasts(lt, pArr);
+if (!parsed) return null;
+const { filtered, ltDur } = parsed;
 const r2 = (v) => Math.round(v * 100) / 100;
 const seq = [];
 let curT = 0;
 let curSlot = (Array.isArray(lt.field) && lt.field.length) ? Number(lt.field[0][2] || 0) : filtered[0].si;
 for (let i = 0; i < filtered.length; i++) {
 const { t0, t1, si, mapped } = filtered[i];
-if (t0 > curT + 0.08) {
+if (t0 > curT + 0.24) {
 const wDur = r2(t0 - curT);
-if (wDur > 0.01) { seq.push({ s: curSlot, k: 'wait', tOv: wDur }); curT = r2(curT + wDur); }
+if (seq.length && seq[seq.length - 1].k === 'wait') {
+seq[seq.length - 1].tOv = r2((seq[seq.length - 1].tOv || 0) + wDur);
+} else {
+seq.push({ s: curSlot, k: 'wait', tOv: wDur });
+}
+curT = r2(curT + wDur);
 }
 if (mapped.isInstant) {
 seq.push({ s: si, k: mapped.k, tOv: 0 });
@@ -8536,10 +8676,37 @@ curT = r2(curT + stepDur);
 curSlot = si;
 }
 }
-if (ltDur > curT + 0.1) {
-seq.push({ s: curSlot, k: 'wait', tOv: r2(ltDur - curT) });
+if (ltDur > curT + 1.5) {
+const remW = r2(ltDur - curT);
+if (seq.length && seq[seq.length - 1].k === 'wait') seq[seq.length - 1].tOv = r2((seq[seq.length - 1].tOv || 0) + remW);
+else seq.push({ s: curSlot, k: 'wait', tOv: remW });
 }
 return { seq, castCount: filtered.length, dur: ltDur };
+}
+
+function extractCoreCycleFromCombatLog(lt, pArr) {
+const parsed = buildFilteredLogCasts(lt, pArr);
+if (!parsed) return null;
+const { filtered } = parsed;
+const seq = [];
+let mainUltCnt = 0;
+for (let i = 0; i < filtered.length; i++) {
+const { t0, si, tag, mapped } = filtered[i];
+if (si === 0 && tag === 'r') {
+mainUltCnt++;
+if (mainUltCnt >= 2 && t0 >= 16) break;
+}
+if (t0 > 32 && seq.length >= 10) break;
+const prev = seq[seq.length - 1];
+// Collapse >2 repeated identical basic attack taps in core board view
+if (prev && prev.s === si && prev.k === mapped.k && tag === 'normal' && seq.length >= 2 && seq[seq.length - 2].s === si && seq[seq.length - 2].k === mapped.k) {
+continue;
+}
+const stObj = { s: si, k: mapped.k };
+if (mapped.stFrom != null) { stObj.stFrom = mapped.stFrom; stObj.stTo = mapped.stTo; }
+seq.push(stObj);
+}
+return seq.length >= 4 ? { seq } : null;
 }
 
 function buildRkEnvFromSpec(b, fallbackEnemyLv) {
@@ -9627,13 +9794,20 @@ loadRankingDetail(entry);
 renderRankingView();
 }
 }
-function openRankingInSim(id) {
-const entry = getRankingEntries().find(e => e.id === id);
+async function openRankingInSim(id) {
+let entry = getRankingEntries().find(e => e.id === id);
 if (!entry || !entry.data) return;
+if (!entry.logTimeline && entry.detailFile && !rkDetailCache[id]) {
+toast(`"${entry.name}" 실전 전투 로그 불러오는 중...`);
+await loadRankingDetail(entry, true);
+entry = getRankingEntries().find(e => e.id === id) || entry;
+}
 activeSavedPresetId = null;
+simRankingSourceId = id;
 const snap = JSON.parse(JSON.stringify(entry.data));
 const ovCur = rkOverridesByPreset[rkPresetMode]?.[id];
 if (ovCur?.party) snap.party = JSON.parse(JSON.stringify(ovCur.party));
+(snap.party || []).forEach(normalizePartyGear);
 if (rkPresetMode === 'lv70') {
 const pr70 = getRkLv70PresetConfig();
 snap.build = { ...(snap.build || {}), ...pr70, gearOffEnh: pr70.gearOffEnh ?? 15, gearSubOn: false, chkGearSub: false };
@@ -9641,13 +9815,31 @@ snap.build = { ...(snap.build || {}), ...pr70, gearOffEnh: pr70.gearOffEnh ?? 15
 snap.build = { ...(snap.build || {}), gearOffEnh: snap.build?.gearEnh ?? 15, gearSubOn: true, chkGearSub: true };
 }
 const lt = entry.logTimeline || rkDetailCache[id] || null;
-if ((!snap.cycle || !snap.cycle.length) && lt && Array.isArray(lt.casts) && lt.casts.length >= 4) {
+let cycModeTxt = '';
+if (lt && Array.isArray(lt.casts) && lt.casts.length >= 4) {
 const built = buildCycleFromCombatLog(lt, snap.party);
-if (built?.seq?.length) snap.cycle = built.seq;
+if (built?.seq?.length) {
+snap.cycle = built.seq;
+snap.build.ultTimeStop = false;
+snap.build.chkUltTimeStop = false;
+snap.build.slowMoOn = false;
+snap.build.chkSlowMo = false;
+cycModeTxt = ` · 실측 ${built.dur.toFixed(0)}s 사이클`;
+}
+}
+if (!snap.cycle || !snap.cycle.length) {
+const tmpEnv = buildRkEnvFromSpec(snap.build || {}, snap.build?.enemyLv || 100);
+const ids = snap.party.map(x => x.id);
+const hasBrk = [1, 2].some(i => HERO_DB[ids[i]]?.role === '파괴');
+const rec = selectBestRecCycle(ids, 60, hasBrk, tmpEnv, snap.party);
+if (rec?.seq?.length) {
+snap.cycle = rec.seq;
+cycModeTxt = ' · 추천 60s 사이클';
+}
 }
 applySnapshot(snap);
 switchPage('view-sim');
-toast(`랭킹 "${entry.name}"${rkCustomOverrides[id]?' (변경 빌드)':''}를 시뮬레이터로 불러왔습니다.`);
+toast(`랭킹 "${entry.name}"${rkCustomOverrides[id]?' (변경 빌드)':''}${cycModeTxt} 불러옴`);
 }
 
 /* ---- Interactive Combat-Log Timeline SVG Renderer ---- */
